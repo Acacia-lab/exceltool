@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tool Format Excel</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f5f7fa; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .card { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; max-width: 400px; width: 100%; }
+        h2 { color: #333; margin-bottom: 20px; }
+        input[type="file"], input[type="text"], select { margin-bottom: 20px; border: 1px solid #ddd; padding: 10px; width: 90%; border-radius: 5px; box-sizing: border-box; font-family: inherit; }
+        label { display: block; text-align: left; margin-bottom: 5px; font-weight: bold; font-size: 14px; margin-left: 5%; color: #555; }
+        button { background-color: #007bff; color: white; border: none; padding: 12px 20px; font-size: 16px; border-radius: 5px; cursor: pointer; width: 90%; font-weight: bold; transition: 0.3s; }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+        #status { margin-top: 15px; font-weight: bold; color: #d9534f; }
+        .success { color: #28a745 !important; }
+        
+        /* Ẩn mục chọn sheet lúc đầu khi chưa có file */
+        #sheetContainer { display: none; } 
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2>Tool Format Excel</h2>
+        
+        <label for="colsInput">Nhập các cột cần xử lý (VD: A, B, D):</label>
+        <input type="text" id="colsInput" placeholder="A, B, C..." value="A" />
+
+        <label for="fileInput">Chọn file (.xlsx, .xls, .xlsb):</label>
+        <input type="file" id="fileInput" accept=".xlsx, .xls, .xlsb" />
+        
+        <div id="sheetContainer">
+            <label for="sheetSelect">Chọn Sheet cần xử lý:</label>
+            <select id="sheetSelect"></select>
+        </div>
+        
+        <button id="processBtn" disabled>Xử lý dữ liệu</button>
+        <p id="status">Vui lòng chọn file Excel</p>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const colsInput = document.getElementById('colsInput');
+        const sheetContainer = document.getElementById('sheetContainer');
+        const sheetSelect = document.getElementById('sheetSelect');
+        const processBtn = document.getElementById('processBtn');
+        const statusText = document.getElementById('status');
+        
+        let fileName = "";
+        let globalFileData = null; // Biến lưu trữ file trên RAM để không phải đọc lại
+
+        // Xử lý ngay khi người dùng vừa chọn file
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                sheetContainer.style.display = "none";
+                processBtn.disabled = true;
+                return;
+            }
+
+            fileName = file.name;
+            statusText.innerText = "Đang quét danh sách Sheet...";
+            statusText.className = "";
+            processBtn.disabled = true;
+            
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                try {
+                    globalFileData = new Uint8Array(event.target.result);
+                    // Đọc lướt qua file để lấy tên các sheet
+                    const workbook = XLSX.read(globalFileData, {type: 'array'});
+                    
+                    // Reset menu chọn sheet
+                    sheetSelect.innerHTML = "";
+                    
+                    // Đổ tên sheet vào menu dropdown
+                    workbook.SheetNames.forEach(sheetName => {
+                        let option = document.createElement("option");
+                        option.value = sheetName;
+                        option.text = sheetName;
+                        sheetSelect.appendChild(option);
+                    });
+
+                    // Hiển thị khung chọn sheet và bật nút xử lý
+                    sheetContainer.style.display = "block";
+                    processBtn.disabled = false;
+                    statusText.innerText = "File đã sẵn sàng. Hãy chọn Sheet và bấm Xử lý!";
+                    statusText.className = "success";
+                } catch (error) {
+                    statusText.innerText = "Lỗi khi đọc file: Không hỗ trợ hoặc file hỏng.";
+                    statusText.className = "";
+                }
+            };
+            
+            // Bắt đầu đọc file lên RAM
+            reader.readAsArrayBuffer(file);
+        });
+
+        function colLetterToIndex(letter) {
+            let index = 0;
+            for (let i = 0; i < letter.length; i++) {
+                index = index * 26 + (letter.charCodeAt(i) - 64);
+            }
+            return index - 1;
+        }
+
+        processBtn.addEventListener('click', () => {
+            if (!globalFileData) return;
+
+            const colStr = colsInput.value.toUpperCase();
+            let targetCols = colStr.split(',')
+                                   .map(s => s.trim())
+                                   .filter(s => /^[A-Z]+$/.test(s))
+                                   .map(colLetterToIndex);
+            
+            if (targetCols.length === 0) {
+                statusText.innerText = "Vui lòng nhập đúng định dạng cột (VD: A, B)!";
+                statusText.className = "";
+                return;
+            }
+
+            targetCols.sort((a, b) => b - a); // Xếp từ phải sang trái
+
+            statusText.innerText = "Đang xử lý...";
+            statusText.className = "";
+            
+            try {
+                // Đọc lại file từ dữ liệu đã lưu trên RAM
+                const workbook = XLSX.read(globalFileData, {type: 'array'});
+                
+                // Lấy ĐÚNG sheet mà người dùng đã chọn từ Dropdown
+                const targetSheetName = sheetSelect.value;
+                const worksheet = workbook.Sheets[targetSheetName];
+                
+                let jsonData = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                const maxColIndex = targetCols[0]; 
+
+                for (let i = 0; i < jsonData.length; i++) {
+                    let row = jsonData[i];
+                    if (!row) {
+                        jsonData[i] = [];
+                        row = jsonData[i];
+                    }
+
+                    while (row.length <= maxColIndex) {
+                        row.push("");
+                    }
+                    
+                    for (let targetColIndex of targetCols) {
+                        let cellValue = row[targetColIndex];
+                        row.splice(targetColIndex + 1, 0, "");
+                        
+                        if (cellValue !== undefined && cellValue !== null && cellValue !== "") {
+                            let parts = String(cellValue).split('.');
+                            let transformedParts = [];
+                            
+                            for (let part of parts) {
+                                part = part.trim();
+                                if (part.length === 0) continue;
+                                
+                                if (part.length === 5) {
+                                    transformedParts.push(part);
+                                } else if (part === "90") {
+                                    transformedParts.push("20090");
+                                } else {
+                                    transformedParts.push("100" + part);
+                                }
+                            }
+                            row[targetColIndex + 1] = transformedParts.join("; ");
+                        }
+                    }
+                }
+                
+                const newWorksheet = XLSX.utils.aoa_to_sheet(jsonData);
+                // Ghi đè lại đúng cái sheet đang xử lý
+                workbook.Sheets[targetSheetName] = newWorksheet;
+                
+                const fileExt = fileName.includes('.') ? fileName.split('.').pop() : 'xlsx';
+                const outputFileName = fileName.replace(/\.[^/.]+$/, "") + "_ketqua." + fileExt;
+                
+                XLSX.writeFile(workbook, outputFileName);
+                
+                statusText.innerText = "Xử lý thành công! Đang tải file về máy...";
+                statusText.className = "success";
+            } catch (error) {
+                statusText.innerText = "Lỗi: " + error.message;
+                statusText.className = "";
+            }
+        });
+    </script>
+</body>
+</html>
